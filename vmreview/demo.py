@@ -20,7 +20,10 @@ class FixtureModel:
         if instructions == GUIDE:
             return {"focus": "Check inventory coverage for packages absent from the audit."}
         if instructions == PLAN:
-            return {"checks": ["packages" if "packages" in data["available"] else "inventory"]}
+            check = next(c for c in ("packages", "inventory", "static") if c in data["available"])
+            return {"checks": [check]}
+        if "static" in data["new_checks"]:
+            return {"finding": "The staged SARIF report contains one warning.", "question": ""}
         if "inventory" in data["new_checks"]:
             return {"finding": "One of two listed components has a recorded version.",
                     "question": "Which component needs inventory metadata?"}

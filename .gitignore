@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .vmreview/
+.codex/config.toml
 *.sqlite3*
 .env
 .env.*

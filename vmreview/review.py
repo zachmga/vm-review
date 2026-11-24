@@ -96,9 +96,14 @@ class Store:
         return json.loads(row[0])
 
     def save(self, packet, previous):
+        with self.db:
+            key = self.insert(packet, previous)
+        return self.load(key)
+
+    def insert(self, packet, previous):
+        """Insert in the caller's transaction so related records can commit together."""
         packet = dict(packet, id=uuid.uuid4().hex, after=previous["id"] if previous else None,
                       observed_at=datetime.now(timezone.utc).isoformat())
-        with self.db:
-            self.db.execute("INSERT INTO packets VALUES (?, ?, ?)",
-                            (packet["id"], self.host, json.dumps(packet)))
-        return packet
+        self.db.execute("INSERT INTO packets VALUES (?, ?, ?)",
+                        (packet["id"], self.host, json.dumps(packet)))
+        return packet["id"]

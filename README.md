@@ -2,7 +2,7 @@
 
 Use Codex to direct a small model through a defensive review of a VM's scanner reports. The default worker is Inkling 2 Mini on OpenRouter. A round takes two worker requests and one SSH connection. Codex receives a compact JSON checkpoint with evidence, the worker's interpretation, and the checks still available.
 
-The controller runs on Windows, Linux, or macOS with Python 3.10+ and the OpenSSH client. The guest needs Linux, Python 3.10+, and an OpenSSH server. A CPU-only guest is sufficient. Inference runs at the selected provider. The controller and guest use only the Python standard library.
+The controller runs on Windows, Linux, or macOS with Python 3.10+ and the OpenSSH client. The guest needs Linux, Python 3.10+, and an OpenSSH server. A CPU-only guest is sufficient. Inference runs at the selected provider. The CLI and guest use the Python standard library. The optional supervisor relay uses the official MCP Python SDK.
 
 ## Try a two-round review
 
@@ -66,6 +66,25 @@ This test works before VM setup. The offline demo and standard CI suite use scri
 
 ### Codex as supervisor
 
+The local MCP server records Codex's objective in SQLite, runs one worker round against the configured SSH alias, and returns the committed checkpoint as the tool result. Codex can then persist a follow-up question tied to that checkpoint. The result contains evidence from at most three reports, the latest worker note, and the remaining checks. Reading a checkpoint makes zero inference requests.
+
+From the repository root, install the optional dependency with `python -m pip install -r requirements-relay.txt` in the Python environment Codex will launch. For a trusted checkout opened at this root, add this entry to its local `.codex/config.toml`. Select the SSH alias and environment variable for the provider you plan to use. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+
+```toml
+[mcp_servers.vmreview]
+command = "python"
+args = ["-m", "vmreview", "serve", "--host", "review-vm"]
+env_vars = ["OPENROUTER_API_KEY"]
+startup_timeout_sec = 30
+tool_timeout_sec = 150
+```
+
+For a key-free trial, replace `"--host", "review-vm"` with `"--demo"` and omit `env_vars`. The demo server uses synthetic evidence and a separate default database. In a fresh Codex session, ask “Use VM Review to check package fixes, then check inventory coverage.” The tool sequence is `start_review` followed by `continue_review`. Each takes a caller-chosen request ID, such as `audit-1` and `audit-2`. Use `read_checkpoint` to recover the saved result after a restart.
+
+Retry a timed-out tool call with the same request ID and arguments. A committed result is replayed. If a server exits during inference, the pending request can be reclaimed after three minutes. Retrying an interrupted provider call can incur another charge. The result and its request link commit together. Live servers and the CLI share the host-scoped checkpoint database. The server runs over local stdio with the VM selected at startup.
+
+#### CLI handoff
+
 Open this repository in Codex with the worker key available to its terminal. A starting prompt is “Use VM Review on review-vm to assess dependency audit coverage. Follow up on missing evidence and give me the checkpoint ID.” The repository's [Codex instructions](AGENTS.md) describe the handoff. You can also drive the same loop directly.
 
 ```sh
@@ -100,9 +119,11 @@ The worker receives the question, bounded evidence, and available check names. T
 
 ## Context, cost, and recovery
 
+A **checkpoint** is the saved result of one worker round, identified by a unique ID. The round can read one or two staged exports. For example, a dependency checkpoint records the advisory counts and the package report's hash. If Codex follows up about inventory, the next checkpoint links to the dependency checkpoint and carries forward its evidence alongside the new inventory counts. The database also records the time and reported model usage. The relay sends Codex the evidence and latest interpretation in a single compact result. Raw exports stay on the VM.
+
 The default is one round with no separate supervisor API call. A three-round API run makes at most six worker calls and two supervisor calls. The output caps are 192 tokens for check selection, 384 for interpretation, and 256 for guidance. This caps requested output at **2,240 tokens** across a full run. Providers also bill for inputs according to their own pricing. The CLI reports provider-supplied input/output usage and the number of metered calls. Codex chat usage is separate.
 
-The controller keeps checkpoints in `.vmreview/checkpoints.sqlite3` by default. Use `--db PATH` on `run` and `show` to select another database. Each checkpoint stores its parent ID, UTC checkpoint time, cumulative facts, and the latest worker note. Only bounded facts and the current question carry forward to the worker. SQLite provides the needed memory without a second service or retrieval-model calls.
+The controller keeps checkpoints in `.vmreview/checkpoints.sqlite3` by default. Use `--db PATH` on `run`, `show`, and `serve` to select another database. Each checkpoint stores its parent ID, UTC checkpoint time, cumulative facts, and the latest worker note. Only bounded facts and the current question carry forward to the worker. The relay adds a SQLite table for supervisor instructions and result IDs. Existing checkpoints remain readable by the relay.
 
 A failed interpretation still yields a saved checkpoint with `worker_note_error`. If a later step fails after a save, stderr includes `last_saved_checkpoint`. Inspect it with `show` and continue with `--after`. A fresh run is appropriate when a previous observation needs rechecking. API requests are sent once per call.
 

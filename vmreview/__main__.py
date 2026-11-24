@@ -21,6 +21,13 @@ def parser():
     probe.add_argument("--ssh-config", type=Path)
     live = sub.add_parser("check-model", help="Test live worker selection and interpretation on synthetic evidence")
     live.add_argument("--worker", default=DEFAULT_WORKER, metavar="PROVIDER:MODEL")
+    relay = sub.add_parser("serve", help="Serve the SQLite-backed supervisor tools over MCP stdio")
+    source = relay.add_mutually_exclusive_group(required=True)
+    source.add_argument("--host", help="Operator-selected SSH alias")
+    source.add_argument("--demo", action="store_true", help="Use synthetic reports and a scripted worker")
+    relay.add_argument("--db", type=Path)
+    relay.add_argument("--worker", default=DEFAULT_WORKER, metavar="PROVIDER:MODEL")
+    relay.add_argument("--ssh-config", type=Path)
     for cmd in (run, show):
         cmd.add_argument("--host", required=True, help="Trusted OpenSSH host alias")
         cmd.add_argument("--db", type=Path, default=Path(".vmreview/checkpoints.sqlite3"))
@@ -45,6 +52,17 @@ def main(argv=None):
         return 0
     last = None
     try:
+        if args.command == "serve":
+            from .relay import Relay, serve
+            if args.demo:
+                from .demo import FixtureModel, fixture_facts
+                service = Relay(args.db or Path(".vmreview/demo.sqlite3"), "demo:fixture", FixtureModel, fixture_facts)
+            else:
+                host = valid_host(args.host)
+                service = Relay(args.db or Path(".vmreview/checkpoints.sqlite3"), host,
+                                lambda: Model.from_spec(args.worker), partial(collect, host, config=args.ssh_config))
+            serve(service)
+            return 0
         if args.command == "check-model":
             from .demo import check_model
             print(json.dumps(check_model(Model.from_spec(args.worker)), indent=2))

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from vmreview.demo import FixtureModel
 from vmreview.providers import ReviewError
+from vmreview.relay import Relay
 from vmreview.review import Store, run_rounds
 from vmreview.transport import collect
 
@@ -86,6 +87,10 @@ PermitTTY no
             assert reason == "round_limit"
             assert packet["facts"]["packages"]["metrics"]["fix_available"] == 1
             assert packet["facts"]["inventory"]["metrics"]["components"] == 2
+            relay = Relay(tmp / "relay.sqlite3", "fixture", FixtureModel, fetch)
+            first = relay.round("audit", "Check advisories")
+            guided = relay.round("inventory", "Inspect inventory coverage", first["id"])
+            assert relay.read(guided["id"])["facts"] == packet["facts"]
             assert fetch(["static"])["static"]["metrics"]["warning"] == 1
             denied = subprocess.run(["ssh", "-F", str(config), "fixture", "pwd"],
                                     capture_output=True, timeout=10)
