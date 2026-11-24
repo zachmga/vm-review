@@ -1,0 +1,1 @@
+{"dependencies":[{"name":"fixture-library","version":"1.0","vulns":[{"id":"FIXTURE-1","fix_versions":["1.1"]}]},{"name":"fixture-local","skip_reason":"local project"}]}

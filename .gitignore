@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+.vmreview/
+*.sqlite3*
+.env
+.env.*
+*.pem
+*.key
+id_ed25519*
+ssh_config.local
