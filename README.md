@@ -1,6 +1,8 @@
 # VM Review
 
-An open-source software (OSS) vulnerability searcher and defensive report review harness powered by open-weight models pulled directly from Hugging Face. The default worker is **`local:inkling-2-mini`** (`ggml-org/Inkling-2-Mini-GGUF` served locally via `llama-server`, e.g. on an NVIDIA RTX PRO 6000 96 GB Colab G4 runtime or local GPU). A round makes at most two worker requests and one SSH connection, returning a compact JSON checkpoint with verified evidence, the worker's interpretation, and remaining checks — and persisting bounded findings in SQLite so smaller models can run long-context cyber tasks efficiently.
+Turn unused, expiring Google AI Pro / Colab compute hours (e.g., 200 Compute Units / ~20 RTX PRO 6000 GPU hours per month) into constructive **open-source software (OSS) vulnerability searching and [responsible disclosure](SECURITY.md)** using open-weight models pulled directly from Hugging Face.
+
+The default worker is **`local:inkling-2-mini`** (`ggml-org/Inkling-2-Mini-GGUF` served locally via `llama-server` on an NVIDIA RTX PRO 6000 96 GB Colab G4 runtime or local GPU), with presets for larger open-weight models (`gpt-oss-120b`, `qwen3.5-122b`, `deepseek-r1-70b/32b`, `glm-5.3-flash`, or any custom Hugging Face GGUF). A round makes at most two worker requests and one SSH connection, returning a compact JSON checkpoint with verified evidence, the worker's interpretation, and remaining checks — and persisting bounded findings in SQLite so smaller models can run long-context cyber tasks efficiently.
 
 The Go controller runs on Windows, Linux, or macOS and uses the OpenSSH client. The guest needs only sshd, staged reports, and the static Linux reader. The controller stores checkpoints and long-context memory in SQLite using a cgo-free driver. Open-weight local inference is the default; hosted APIs (Claude, OpenAI/Codex, Gemini, OpenRouter, OpenCode) are supported as optional supervisors or remote workers.
 
@@ -199,3 +201,13 @@ Use this directory as the GitHub repository root so Actions discovers `.github/w
 ### Moving a guest from the Python reader
 
 Install `vmreview-guest` as in step 2, change the key's forced command in `~vmreview/.ssh/authorized_keys` to `command="vmreview/vmreview-guest"`, and remove `~vmreview/vmreview/guest.py`. The wire protocol is unchanged, so existing checkpoint databases keep working.
+
+## Credits & acknowledgments
+
+- **HeapSmasher** — inspiration and design pattern for the SQLite-backed long-context memory harness (`vmreview memory` and MCP `remember`/`recall`), enabling smaller local models to track findings across multi-step security investigations without overflowing context.
+- **[Sybil Solutions — `inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill)** — systematic roofline-ceiling and Control → Candidate → Control methodology and `llama.cpp` serving levers used in the Colab inference workbook.
+- **[Unsloth](https://github.com/unslothai/unsloth)** — the `Inkling-2-Mini` 4-bit QLoRA fine-tuning guide and notebook ([`Inkling_2_Mini_(26B)-Conversational.ipynb`](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Inkling_2_Mini_(26B)-Conversational.ipynb)) and dynamic Hugging Face GGUF quantizations.
+- **[Thinking Machines Lab](https://huggingface.co/thinkingmachines/Inkling-2-Mini)** — open-weights `Inkling-2-Mini` looped MoE model.
+- **[ggml-org / `llama.cpp`](https://github.com/ggml-org/llama.cpp)** — native CUDA `llama-server`, GGUF runtime, and LoRA-to-GGUF conversion tooling.
+- **[Pi coding agent (`@earendil-works/pi-coding-agent`)](https://pi.dev)** — minimal, local-model-friendly agent harness integrated with `vmreview serve` over MCP.
+- **[`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3)** — cgo-free Go SQLite driver powering the single-binary controller.
