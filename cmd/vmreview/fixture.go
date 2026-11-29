@@ -143,7 +143,7 @@ func checkModel(ctx context.Context, spec string, worker model) (map[string]any,
 			return nil, fail("Live interpretation did not include the fixture's exact " + f[0] + ".")
 		}
 	}
-	if spec == defaultWorker {
+	if spec == openRouterInklingModel {
 		// OpenRouter sometimes returns the dated release ID for a model alias.
 		_, name, _ := strings.Cut(spec, ":")
 		pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `(?:-\d{8})?$`)

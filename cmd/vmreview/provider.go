@@ -17,7 +17,10 @@ import (
 	"vmreview/internal/evidence"
 )
 
-const defaultWorker = "openrouter:thinkingmachines/inkling-2-mini"
+const (
+	defaultWorker          = "local:inkling-2-mini"
+	openRouterInklingModel = "openrouter:thinkingmachines/inkling-2-mini"
+)
 
 type endpoint struct{ key, url string }
 

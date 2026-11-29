@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go run ./cmd/vmreview check-model
+      - run: go run ./cmd/vmreview check-model --worker openrouter:thinkingmachines/inkling-2-mini
         env:
           CGO_ENABLED: '0'
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

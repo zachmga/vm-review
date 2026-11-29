@@ -183,7 +183,7 @@ func TestLiveCheckVerdict(t *testing.T) {
 	} {
 		w := &scripted{reported: c.identity, replies: []string{`{"checks":["packages"]}`,
 			`{"finding":` + quote(c.finding) + `,"question":""}`}}
-		_, err := checkModel(bg, defaultWorker, w)
+		_, err := checkModel(bg, openRouterInklingModel, w)
 		if (err == nil) != c.passed {
 			t.Errorf("%q %q: err=%v", c.identity, c.finding, err)
 		}
@@ -457,10 +457,10 @@ func TestLocalVsPaidProviderDistinction(t *testing.T) {
 	endpoints["openrouter"] = endpoint{orig.key, paidSrv.URL}
 	defer func() { endpoints["openrouter"] = orig }()
 
-	// 1. Local check-model succeeds without OPENROUTER_API_KEY and never contacts the paid provider.
+	// 1. Default check-model (local:inkling-2-mini) succeeds without OPENROUTER_API_KEY and never contacts the paid provider.
 	t.Setenv("VMREVIEW_LOCAL_URL", localSrv.URL+"/v1/chat/completions")
 	t.Setenv("OPENROUTER_API_KEY", "")
-	code, localOut := cli(t, "check-model", "--worker", "local:inkling-2-mini")
+	code, localOut := cli(t, "check-model")
 	if code != 0 || localHits != 2 || paidHits != 0 {
 		t.Fatalf("local check-model: code=%d localHits=%d paidHits=%d out=%v", code, localHits, paidHits, localOut)
 	}
@@ -475,15 +475,15 @@ func TestLocalVsPaidProviderDistinction(t *testing.T) {
 	}
 	localModel = "inkling-2-mini"
 
-	// 3. Default paid check-model fails when OPENROUTER_API_KEY is unset, even if VMREVIEW_LOCAL_URL is set.
+	// 3. Explicit paid check-model fails when OPENROUTER_API_KEY is unset, even if VMREVIEW_LOCAL_URL is set.
 	prevLocal := localHits
-	if code, _ := cli(t, "check-model"); code != 1 || localHits != prevLocal || paidHits != 0 {
-		t.Fatalf("default check-model without key: code=%d localHits=%d->%d paidHits=%d", code, prevLocal, localHits, paidHits)
+	if code, _ := cli(t, "check-model", "--worker", openRouterInklingModel); code != 1 || localHits != prevLocal || paidHits != 0 {
+		t.Fatalf("paid check-model without key: code=%d localHits=%d->%d paidHits=%d", code, prevLocal, localHits, paidHits)
 	}
 
-	// 4. Default paid check-model with OPENROUTER_API_KEY hits only the paid endpoint, never the local endpoint.
+	// 4. Explicit paid check-model with OPENROUTER_API_KEY hits only the paid endpoint, never the local endpoint.
 	t.Setenv("OPENROUTER_API_KEY", "paid-key")
-	code, paidOut := cli(t, "check-model")
+	code, paidOut := cli(t, "check-model", "--worker", openRouterInklingModel)
 	if code != 0 || paidHits != 2 || localHits != prevLocal {
 		t.Fatalf("paid check-model: code=%d paidHits=%d localHits=%d->%d out=%v", code, paidHits, prevLocal, localHits, paidOut)
 	}

@@ -1,8 +1,8 @@
 # VM Review
 
-Use Codex to direct a small model through a defensive review of a VM's scanner reports. The default worker is Inkling 2 Mini on OpenRouter. A round makes at most two worker requests and one SSH connection. Codex receives a compact JSON checkpoint with evidence, the worker's interpretation, and the checks still available.
+An open-source software (OSS) vulnerability searcher and defensive report review harness powered by open-weight models pulled directly from Hugging Face. The default worker is **`local:inkling-2-mini`** (`ggml-org/Inkling-2-Mini-GGUF` served locally via `llama-server`, e.g. on an NVIDIA RTX PRO 6000 96 GB Colab G4 runtime or local GPU). A round makes at most two worker requests and one SSH connection, returning a compact JSON checkpoint with verified evidence, the worker's interpretation, and remaining checks — and persisting bounded findings in SQLite so smaller models can run long-context cyber tasks efficiently.
 
-The Go controller runs on Windows, Linux, or macOS and uses the OpenSSH client. The guest needs only sshd, staged reports, and the static Linux reader. The controller stores checkpoints in SQLite using a cgo-free driver. You can run inference through a hosted provider or a model server on the controller's loopback interface.
+The Go controller runs on Windows, Linux, or macOS and uses the OpenSSH client. The guest needs only sshd, staged reports, and the static Linux reader. The controller stores checkpoints and long-context memory in SQLite using a cgo-free driver. Open-weight local inference is the default; hosted APIs (Claude, OpenAI/Codex, Gemini, OpenRouter, OpenCode) are supported as optional supervisors or remote workers.
 
 ## Build
 
@@ -29,7 +29,7 @@ The offline demo uses synthetic reports and scripted model responses. The first 
 
 Two separate Colab notebooks are provided under `notebooks/`:
 
-- **[Inference workbook](notebooks/colab-inference.ipynb)** (pure `%%bash`, zero Python): Runs native `llama-server` (CUDA) and the compiled Go `vmreview` controller on Colab **G4 (96 GB Blackwell)**, **A100 (40/80 GB)**, or **L4 (24 GB)** GPUs. Includes cyber-capable model presets (`gpt-oss-120b`, `qwen3.5-122b`, `inkling-2-mini-q8`, `inkling-2-mini-iq4`, plus optional `--lora` GGUF adapters), clones [`sybil-solutions/inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill) with optimized `llama.cpp` serving flags (`--flash-attn on`, Q8_0 KV cache, `--cache-reuse`), supports pairing the local GPU worker with a frontier API supervisor (`anthropic:`, `openai:`, `gemini:`, `openrouter:`, `opencode:`), sets up the SQLite memory harness (`vmreview memory`) with optional GCS sync, and stages configs for the **Pi coding agent harness** (`@earendil-works/pi-coding-agent`) wired to `vmreview serve` over MCP.
+- **[Inference workbook](notebooks/colab-inference.ipynb)** (pure `%%bash`, zero Python): Runs native `llama-server` (CUDA) and the compiled Go `vmreview` controller on Colab **G4 (96 GB RTX PRO 6000 Blackwell)**, **A100 (40/80 GB)**, or **L4 (24 GB)** GPUs. Defaults to pulling `ggml-org/Inkling-2-Mini-GGUF:Q8_0` from Hugging Face, and includes open-weight presets for `inkling-2-mini-bf16`, `inkling-2-mini-iq4`, `gpt-oss-120b`, `qwen3.5-122b`, `deepseek-r1-70b`, `deepseek-r1-32b`, `glm-5.3-flash` (with automatic `--n-cpu-moe` offload), plus `MODEL_PRESET=custom` (`CUSTOM_HF_SPEC`) for **any** Hugging Face GGUF repo (and optional `--lora` adapters). Also clones [`sybil-solutions/inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill), supports optional frontier API supervisors (`anthropic:`, `openai:`, `gemini:`, `openrouter:`, `opencode:`), persists SQLite memory (`vmreview memory`), stages the **Pi harness** (`@earendil-works/pi-coding-agent`) over MCP, and exports a [responsible disclosure](SECURITY.md) triage draft.
 - **[Training workbook](notebooks/colab-train-inkling.ipynb)** (minimal Python GPU core): Resumable 4-bit QLoRA fine-tuning for `unsloth/Inkling-2-Mini` based on Unsloth's official Inkling 2 Mini guide. Dataset formatting, validation, and deduplication run in compiled Go (`vmreview export-sft`); dependencies install via native Rust `uv`; only the GPU training step runs in Python; tiny LoRA checkpoints (~100–300 MB) sync to Google Cloud Storage or Drive for weekly/monthly resume; and the finished adapter exports as a compact `--lora` GGUF validated live with `llama-server` + `vmreview check-model`.
 
 Open either notebook in Google Colab using **File → Upload notebook** and select a GPU under **Runtime → Change runtime type**. To use your local commit before publishing, archive it from the repository root and upload `vm-review-source.tgz` to the runtime's **Files** pane (after publication, enter your public GitHub URL in the setup cell instead):
@@ -39,6 +39,18 @@ git archive --format=tar.gz --prefix=vm-review/ -o vm-review-source.tgz HEAD
 ```
 
 Colab allocates the accelerator from your account. GPU availability varies, and a paid runtime can stop when your compute-unit balance runs out. Check the allocated GPU before the model download, sync or download any checkpoints/adapters you want to keep, and use the final cleanup cell + **Runtime → Disconnect and delete runtime** when finished. [Google Colab runtime and compute-unit FAQ](https://research.google.com/colaboratory/faq.html)
+
+### Making expiring Colab Compute Units count (~200 CU / ~20 G4 hrs/mo)
+
+On a single Colab **G4 (NVIDIA RTX PRO 6000 Blackwell, 96 GB)**, pretraining from scratch is out of reach, but **post-training + live OSS vulnerability triage** fits comfortably inside a monthly 200 Compute Unit allowance:
+
+| Monthly workflow | Practical scope | Est. G4 hours | Est. Compute Units |
+| --- | --- | --- | --- |
+| **Live OSS vulnerability triage** ([inference workbook](notebooks/colab-inference.ipynb)) | Pull `Inkling-2-Mini` (`Q8_0` / `BF16`) or `gpt-oss-120b` from HF, triage staged SARIF / `pip-audit` / CycloneDX reports, persist bounded memory in SQLite, export a [responsible disclosure](SECURITY.md) draft | **10–15 hrs** | **100–150 CU** |
+| **Targeted cyber SFT** ([training workbook](notebooks/colab-train-inkling.ipynb)) | 10k–50k curated defensive examples (CVE root-cause analyses, patch diffs, SARIF/SBOM triage) — 2–3 epochs of Frozen-Expert LoRA or QLoRA with resumable GCS checkpoints | **1–6 hrs** | **10–60 CU** |
+| **Live regression & eval** | `vmreview check-model` + fixture/held-out triage checks against `--lora` GGUF | **< 1 hr** | **< 10 CU** |
+
+See [SECURITY.md](SECURITY.md) for the coordinated responsible disclosure checklist when reporting verified findings upstream.
 
 ## Run with your VM
 
@@ -73,7 +85,7 @@ Host review-vm
 
 Run `vmreview check-ssh --host review-vm` on the controller. With the fixtures installed, all three statuses should be `ok`. This check works before you configure any provider key. If SSH fails, run `ssh -v -T review-vm vmreview-v1` to inspect authentication, then send EOF. Both `check-ssh` and `run` accept `--ssh-config PATH` for a dedicated controller-side config.
 
-**4. Choose the worker and supervisor.** Supply keys as environment variables on the controller. The worker defaults to `openrouter:thinkingmachines/inkling-2-mini`. Set `--worker PROVIDER:MODEL` to change it. The optional API supervisor uses the same model syntax and can use a different provider. Provider keys are removed from the environment of the `ssh` process.
+**4. Choose the worker and supervisor.** The worker defaults to **`local:inkling-2-mini`**, targeting a loopback OpenAI-compatible server (such as `llama-server` pulling `ggml-org/Inkling-2-Mini-GGUF` directly from Hugging Face on an RTX PRO 6000 or local GPU). Set `VMREVIEW_LOCAL_URL=http://127.0.0.1:8080/v1/chat/completions` on the controller. Pass `--worker PROVIDER:MODEL` to switch open-weight aliases or use a hosted provider. The optional API supervisor (`--advisor PROVIDER:MODEL`) uses the same syntax. Hosted API keys are removed from the environment of the `ssh` process.
 
 | Provider prefix | Environment variable | Supported route |
 | --- | --- | --- |
@@ -88,17 +100,17 @@ Check the selected model's API family and access in your provider account. OpenC
 
 ### Verify the live model
 
-Run `vmreview check-model` with `OPENROUTER_API_KEY` available. This sends up to two real requests using the production worker prompts and synthetic evidence. A pass requires the worker to choose the dependency check, return valid structured findings, and identify the fixture package and fixed version. The default Inkling test also checks the provider-reported model ID on both replies. The result includes the IDs, finding, elapsed time, and reported token usage. Failure produces a nonzero exit code.
-
-This test works before VM setup. The offline demo and standard CI suite use scripted replies. To run the hosted check in GitHub Actions, add the repository secret `OPENROUTER_API_KEY` and manually dispatch the **Live Inkling check** workflow. This workflow uses the selected account's provider quota. [OpenRouter Inkling endpoint registry](https://openrouter.ai/api/v1/models/thinkingmachines/inkling-2-mini/endpoints)
-
-For a loopback server you started on the controller, use the model alias and port you configured when launching it. For example, if the server is serving `inkling-2-mini` on port 8080, run these commands in the same runtime.
+Start `llama-server` on loopback (e.g. pulling `ggml-org/Inkling-2-Mini-GGUF:Q8_0` from Hugging Face on your RTX PRO 6000 with `--alias inkling-2-mini --host 127.0.0.1 --port 8080`), set `VMREVIEW_LOCAL_URL`, and run `vmreview check-model`:
 
 ```sh
 export VMREVIEW_LOCAL_URL=http://127.0.0.1:8080/v1/chat/completions
-vmreview check-model --worker local:inkling-2-mini
-vmreview run --worker local:inkling-2-mini --host review-vm --objective "Which dependency findings have recorded fixes?"
+vmreview check-model
+vmreview run --host review-vm --objective "Which dependency findings have recorded fixes?"
 ```
+
+This sends up to two real requests using the production worker prompts and synthetic evidence. A pass requires the worker to choose the dependency check, return valid structured findings, identify the fixture package and fixed version, and report the requested model alias (`inkling-2-mini`) on both replies. Failure produces a nonzero exit code.
+
+You can also test against OpenRouter with `OPENROUTER_API_KEY` set via `vmreview check-model --worker openrouter:thinkingmachines/inkling-2-mini`. To run that hosted check in GitHub Actions, add the repository secret `OPENROUTER_API_KEY` and manually dispatch the **Live Inkling check** workflow. The offline demo and standard CI suite use scripted replies and need no credentials. [OpenRouter Inkling endpoint registry](https://openrouter.ai/api/v1/models/thinkingmachines/inkling-2-mini/endpoints)
 
 ### Codex as supervisor
 
@@ -110,7 +122,7 @@ For a trusted checkout opened at this root, add this entry to its local `.codex/
 [mcp_servers.vmreview]
 command = "vmreview"
 args = ["serve", "--host", "review-vm"]
-env_vars = ["OPENROUTER_API_KEY"]
+env_vars = ["VMREVIEW_LOCAL_URL"]
 startup_timeout_sec = 10
 tool_timeout_sec = 150
 ```
@@ -141,7 +153,7 @@ Use the actual `checkpoint.id` for `CHECKPOINT_ID`. A continuation inherits the 
 
 ### API supervisor
 
-This PowerShell example uses the default Inkling worker and Anthropic for high-level guidance. Set `OPENROUTER_API_KEY` and `ANTHROPIC_API_KEY` through your normal secret-management workflow, and set `ANTHROPIC_MODEL` to an enabled Claude model ID.
+This PowerShell example pairs the default local Inkling worker (pulled from Hugging Face on your GPU) with Anthropic for high-level guidance. Set `VMREVIEW_LOCAL_URL` and `ANTHROPIC_API_KEY` through your normal environment/secret workflow, and set `ANTHROPIC_MODEL` to an enabled Claude model ID.
 
 ```powershell
 .\bin\vmreview.exe run --host review-vm --objective "Prioritize dependency fixes and identify coverage gaps." --advisor "anthropic:$env:ANTHROPIC_MODEL" --rounds 3
