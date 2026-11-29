@@ -4,20 +4,26 @@ permissions:
   contents: read
 jobs:
   test:
+    env:
+      CGO_ENABLED: '0'
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v6
         with:
-          python-version: '3.12'
-      - run: python -m pip install -r requirements-relay.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python -m vmreview demo
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: go build -trimpath ./cmd/vmreview ./cmd/vmreview-guest
+      - run: go run ./cmd/vmreview demo
       - if: runner.os == 'Linux'
+        env:
+          VMREVIEW_SSH_SMOKE: '1'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y openssh-server
-          python -m tests.ssh_smoke
+          go test -count=1 -run '^TestLoopbackSSH$' -v ./cmd/vmreview

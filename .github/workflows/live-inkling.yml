@@ -7,9 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v6
         with:
-          python-version: '3.12'
-      - run: python -m vmreview check-model
+          go-version-file: go.mod
+      - run: go run ./cmd/vmreview check-model
         env:
+          CGO_ENABLED: '0'
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

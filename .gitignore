@@ -1,8 +1,22 @@
+# Built binaries
+/bin/
+/vmreview
+/vmreview.exe
+/vmreview-guest
+/dist/
+/vm-review-source.tgz
+
+# Local inference artifacts
+*.gguf
+
+# Local leftovers from the retired Python controller
 __pycache__/
 *.py[cod]
 .venv/
+
 .vmreview/
 .codex/config.toml
+.pi/
 *.sqlite3*
 .env
 .env.*
