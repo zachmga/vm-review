@@ -11,7 +11,7 @@ import (
 	"vmreview/internal/evidence"
 )
 
-func stage(t *testing.T) string {
+func stage(t testing.TB) string {
 	t.Helper()
 	root := t.TempDir()
 	for _, name := range evidence.Files {

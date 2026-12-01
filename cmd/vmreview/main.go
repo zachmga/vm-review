@@ -11,6 +11,9 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"time"
+
+	"vmreview/internal/scanner"
 )
 
 const serverVersion = "2.0.0"
@@ -28,6 +31,8 @@ commands:
   show         Read a saved checkpoint
   memory       Store or recall bounded defensive notes in SQLite (put | list)
   export-sft   Export validated Unsloth-ready conversational JSONL from SQLite/fixtures
+  scan         Run linear-time regex bug scanner over a source tree (optional SARIF 2.1.0)
+  fuzz         Run Go Fuzz* targets in a repository with a bounded time budget
   check-ssh    Verify the guest and report availability without using a model
   check-model  Test live worker selection and interpretation on synthetic evidence
   serve        Serve the SQLite-backed supervisor and memory tools over MCP stdio
@@ -353,6 +358,71 @@ func dispatch(ctx context.Context, command string, args []string, stdin io.Reade
 				return err
 			}
 			return printJSON(stdout, map[string]any{"written": n, "out": *outPath}, false)
+		}
+		return nil
+
+	case "scan":
+		dir := fs.String("dir", ".", "Source directory to scan")
+		sarifOut := fs.String("sarif", "", "Optional output path for SARIF 2.1.0 report")
+		maxFiles := fs.Int("max-files", scanner.DefaultMaxFiles, "Maximum source files to scan")
+		maxFindings := fs.Int("max-findings", scanner.DefaultMaxFindings, "Maximum findings to record")
+		if _, err := parse(fs, args); err != nil {
+			return err
+		}
+		rep, err := scanner.ScanDir(*dir, scanner.Options{MaxFiles: *maxFiles, MaxFindings: *maxFindings})
+		if err != nil {
+			return err
+		}
+		if *sarifOut != "" {
+			raw, err := rep.SARIF()
+			if err != nil {
+				return err
+			}
+			if err := writeFileAtomicDir(*sarifOut, raw); err != nil {
+				return err
+			}
+			return printJSON(stdout, map[string]any{
+				"scanned_files":  rep.ScannedFiles,
+				"skipped_files":  rep.SkippedFiles,
+				"truncated":      rep.Truncated,
+				"by_level":       rep.ByLevel,
+				"total_findings": len(rep.Findings),
+				"sarif_out":      *sarifOut,
+			}, false)
+		}
+		return printJSON(stdout, rep, true)
+
+	case "fuzz":
+		dir := fs.String("dir", ".", "Go module directory containing Fuzz* targets")
+		pkg := fs.String("pkg", "./...", "Go package pattern to fuzz")
+		target := fs.String("target", "", "Optional specific Fuzz* function name")
+		fuzzTime := fs.String("fuzztime", "5s", "Fuzz budget per target (1s to 5m)")
+		sarifOut := fs.String("sarif", "", "Optional output path for SARIF 2.1.0 summary")
+		if _, err := parse(fs, args); err != nil {
+			return err
+		}
+		dur, err := time.ParseDuration(*fuzzTime)
+		if err != nil {
+			return usageError{"invalid --fuzztime duration"}
+		}
+		rep, err := runGoFuzz(ctx, *dir, *pkg, *target, dur)
+		if err != nil {
+			return err
+		}
+		if *sarifOut != "" {
+			raw, err := rep.sarif()
+			if err != nil {
+				return err
+			}
+			if err := writeFileAtomicDir(*sarifOut, raw); err != nil {
+				return err
+			}
+		}
+		if err := printJSON(stdout, rep, true); err != nil {
+			return err
+		}
+		if rep.Failed > 0 {
+			return fail("one or more Go fuzz targets failed")
 		}
 		return nil
 

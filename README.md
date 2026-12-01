@@ -192,6 +192,21 @@ The controller keeps checkpoints in `.vmreview/checkpoints.sqlite3` by default. 
 
 A failed interpretation still yields a saved checkpoint with `worker_note_error`. If a later step fails after a save, stderr includes `last_saved_checkpoint`. Inspect it with `show` and continue with `--after`. A fresh run is appropriate when a previous observation needs rechecking. API requests are sent once per call. A reply wrapped in a Markdown code fence is accepted rather than retried.
 
+## Static regex scanner and Go fuzzer
+
+`vmreview` includes two zero-dependency defensive tools that output **SARIF 2.1.0** compatible with the `static` check (`static.sarif`):
+
+- **Linear-time regex bug scanner (`vmreview scan`):** Walks a source directory safely (skipping symlinks, binaries, `.git`, `node_modules`, `.venv`, and files > 1 MiB) using Go's RE2 regex engine (immune to ReDoS) to flag common, easy-to-spot security bugs across C/C++ (`gets`, `strcpy`/`sprintf`, `mktemp`, `system`), Go (`InsecureSkipVerify: true`, shell `exec.Command`, formatted SQL, weak hashes), Python (`subprocess(..., shell=True)`, `pickle.loads`, unsafe `yaml.load`, `eval`/`exec`), JS/TS (`innerHTML`, `dangerouslySetInnerHTML`, `eval`, `child_process.exec`), shell (`curl | sh`), and leaked keys/tokens (without echoing raw secret values).
+  ```sh
+  vmreview scan --dir /path/to/oss-repo --sarif reports/static.sarif
+  ```
+- **Native Go fuzzer (`vmreview fuzz` and `go test -fuzz`):** Runs coverage-guided Go `Fuzz*` targets in any Go repository with a strict per-target time cap (1s–5m) and scrubbed subprocess environment, with optional SARIF summary export:
+  ```sh
+  vmreview fuzz --dir . --target FuzzParseReader --fuzztime 10s --sarif reports/fuzz.sarif
+  go test -run=^$ -fuzz=^FuzzParseReader$ -fuzztime=10s ./internal/evidence
+  ```
+  `vm-review` ships with built-in fuzz tests hardening its own untrusted-input boundaries (`FuzzParseReader`, `FuzzStrictJSON`, `FuzzServe`, `FuzzScanBytes`, and `FuzzUnfenceAndShort`).
+
 ## Tests and GitHub
 
 Run `go test ./...`. On Linux with OpenSSH server installed, run `VMREVIEW_SSH_SMOKE=1 go test -run LoopbackSSH ./cmd/vmreview` for a real two-round loopback test using temporary keys, the built guest binary as the forced command, and fixture models. It also checks that other commands are refused and that an unpinned host key fails. GitHub Actions runs the suite on Windows and Linux and runs the SSH integration on Linux. All tests operate without provider credentials.

@@ -607,6 +607,61 @@ func TestMemoryHarnessAndSFTExport(t *testing.T) {
 	}
 }
 
+func TestScanAndFuzzCLI(t *testing.T) {
+	dir := t.TempDir()
+	srcDir := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(srcDir, "bug.c"), []byte("void f(char *p) { gets(p); }\n"), 0o644)
+	os.WriteFile(filepath.Join(srcDir, "tls.go"), []byte("package p\nvar x = InsecureSkipVerify: true\n"), 0o644)
+
+	sarifPath := filepath.Join(dir, "out", "static.sarif")
+	code, out := cli(t, "scan", "--dir", srcDir, "--sarif", sarifPath)
+	if code != 0 || out["total_findings"].(float64) < 2 || out["sarif_out"] != sarifPath {
+		t.Fatalf("scan --sarif: code=%d out=%v", code, out)
+	}
+	raw, err := os.ReadFile(sarifPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := evidence.Parse("static", raw)
+	if err := evidence.Validate([]string{"static"}, evidence.Facts{"static": item}); err != nil {
+		t.Fatalf("scan SARIF failed evidence.Validate: %v", err)
+	}
+	if item.Metrics["error"] < 2 {
+		t.Fatalf("expected >= 2 SARIF errors, got %v", item.Metrics)
+	}
+
+	// Reject bad fuzz flags cleanly with exit 2.
+	for _, bad := range [][]string{
+		{"fuzz", "--fuzztime", "nope"},
+		{"fuzz", "--fuzztime", "10m"},
+		{"fuzz", "--target", "NotAFuzz"},
+		{"fuzz", "--pkg", "./...;rm"},
+	} {
+		if code, _ := cli(t, bad...); code != 2 {
+			t.Errorf("%v: exit %d, want 2", bad, code)
+		}
+	}
+
+	// Verify fuzzReport.sarif() produces valid SARIF 2.1.0.
+	fr := fuzzReport{
+		Dir:      ".",
+		FuzzTime: "2s",
+		Failed:   1,
+		Results:  []fuzzResult{{Package: "example/pkg", Target: "FuzzDemo", Status: "fail", ElapsedMS: 50}},
+	}
+	fuzzSarif, err := fr.sarif()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fItem := evidence.Parse("static", fuzzSarif)
+	if err := evidence.Validate([]string{"static"}, evidence.Facts{"static": fItem}); err != nil || fItem.Metrics["error"] != 1 {
+		t.Fatalf("fuzz SARIF invalid: %+v %v", fItem, err)
+	}
+}
+
 func TestColabNotebookContract(t *testing.T) {
 	type notebook struct {
 		NBFormat int `json:"nbformat"`
